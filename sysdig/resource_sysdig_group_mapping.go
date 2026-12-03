@@ -3,6 +3,7 @@ package sysdig
 import (
 	"context"
 	"strconv"
+	"strings"
 	"time"
 
 	v2 "github.com/draios/terraform-provider-sysdig/sysdig/internal/client/v2"
@@ -108,7 +109,7 @@ func resourceSysdigGroupMappingCreate(ctx context.Context, d *schema.ResourceDat
 	}
 
 	groupMapping := groupMappingFromResourceData(d)
-	groupMapping, err = client.CreateGroupMapping(ctx, groupMapping)
+	groupMapping, err = createGroupMappingRetryingStaleTeams(ctx, client, groupMapping, d.Timeout(schema.TimeoutCreate))
 	if err != nil {
 		return diag.FromErr(err)
 	}
@@ -118,6 +119,25 @@ func resourceSysdigGroupMappingCreate(ctx context.Context, d *schema.ResourceDat
 	resourceSysdigGroupMappingRead(ctx, d, m)
 
 	return nil
+}
+
+// createGroupMappingRetryingStaleTeams retries the creation while the backend answers that the teams in the
+// team map do not exist. A team created moments earlier can be missing from the backend's per-customer team cache
+// for a while, so the same request succeeds shortly after.
+func createGroupMappingRetryingStaleTeams(ctx context.Context, client v2.GroupMappingInterface, gm *v2.GroupMapping, timeout time.Duration) (*v2.GroupMapping, error) {
+	const staleTeamsMessage = "Not all teams passed in the TeamMap exist"
+	deadline := time.Now().Add(min(timeout, 2*time.Minute))
+	for {
+		created, err := client.CreateGroupMapping(ctx, gm)
+		if err == nil || !strings.Contains(err.Error(), staleTeamsMessage) || gm.TeamMap == nil || len(gm.TeamMap.TeamIDs) == 0 || time.Now().After(deadline) {
+			return created, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(5 * time.Second):
+		}
+	}
 }
 
 func resourceSysdigGroupMappingUpdate(ctx context.Context, d *schema.ResourceData, m any) diag.Diagnostics {
