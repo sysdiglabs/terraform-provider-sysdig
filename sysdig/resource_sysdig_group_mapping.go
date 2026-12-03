@@ -126,16 +126,28 @@ func resourceSysdigGroupMappingCreate(ctx context.Context, d *schema.ResourceDat
 // for a while, so the same request succeeds shortly after.
 func createGroupMappingRetryingStaleTeams(ctx context.Context, client v2.GroupMappingInterface, gm *v2.GroupMapping, timeout time.Duration) (*v2.GroupMapping, error) {
 	const staleTeamsMessage = "Not all teams passed in the TeamMap exist"
-	deadline := time.Now().Add(min(timeout, 2*time.Minute))
+	const retryInterval = 5 * time.Second
+
+	// The retry budget bounds every request and wait, not just the start of each attempt.
+	retryCtx, cancel := context.WithTimeout(ctx, min(timeout, 2*time.Minute))
+	defer cancel()
+
+	var lastErr error
 	for {
-		created, err := client.CreateGroupMapping(ctx, gm)
-		if err == nil || !strings.Contains(err.Error(), staleTeamsMessage) || gm.TeamMap == nil || len(gm.TeamMap.TeamIDs) == 0 || time.Now().After(deadline) {
-			return created, err
+		created, err := client.CreateGroupMapping(retryCtx, gm)
+		if err == nil {
+			return created, nil
 		}
+		if !strings.Contains(err.Error(), staleTeamsMessage) || gm.TeamMap == nil || len(gm.TeamMap.TeamIDs) == 0 {
+			return nil, err
+		}
+		lastErr = err
+
 		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-time.After(5 * time.Second):
+		case <-retryCtx.Done():
+			// Budget exhausted: report the backend error rather than the context error.
+			return nil, lastErr
+		case <-time.After(retryInterval):
 		}
 	}
 }
