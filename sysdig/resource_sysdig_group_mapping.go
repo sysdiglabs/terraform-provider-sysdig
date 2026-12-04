@@ -124,12 +124,13 @@ func resourceSysdigGroupMappingCreate(ctx context.Context, d *schema.ResourceDat
 // createGroupMappingRetryingStaleTeams retries the creation while the backend answers that the teams in the
 // team map do not exist. A team created moments earlier can be missing from the backend's per-customer team cache
 // for a while, so the same request succeeds shortly after.
+// staleTeamsMessage is the backend error for team ids that are not (yet) visible to the customer.
+const staleTeamsMessage = "Not all teams passed in the TeamMap exist"
+
 // staleTeamsRetryInterval is the wait between attempts to create a group mapping.
 const staleTeamsRetryInterval = 5 * time.Second
 
 func createGroupMappingRetryingStaleTeams(ctx context.Context, client v2.GroupMappingInterface, gm *v2.GroupMapping, timeout, interval time.Duration) (*v2.GroupMapping, error) {
-	const staleTeamsMessage = "Not all teams passed in the TeamMap exist"
-
 	// The retry budget bounds every request and wait, not just the start of each attempt.
 	retryCtx, cancel := context.WithTimeout(ctx, min(timeout, 2*time.Minute))
 	defer cancel()

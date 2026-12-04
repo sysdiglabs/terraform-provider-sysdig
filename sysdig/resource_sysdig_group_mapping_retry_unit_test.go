@@ -5,13 +5,14 @@ package sysdig
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
 	v2 "github.com/draios/terraform-provider-sysdig/sysdig/internal/client/v2"
 )
 
-var errStaleTeams = errors.New("Not all teams passed in the TeamMap exist, Not all teams passed in the TeamMap exist")
+var errStaleTeams = fmt.Errorf("group mapping rejected: %s", staleTeamsMessage)
 
 type fakeGroupMappingClient struct {
 	v2.GroupMappingInterface
