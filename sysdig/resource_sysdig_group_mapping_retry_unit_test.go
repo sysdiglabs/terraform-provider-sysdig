@@ -18,6 +18,12 @@ type fakeGroupMappingClient struct {
 	v2.GroupMappingInterface
 	calls  int
 	create func(ctx context.Context, call int) (*v2.GroupMapping, error)
+	update func(ctx context.Context, call int) (*v2.GroupMapping, error)
+}
+
+func (f *fakeGroupMappingClient) UpdateGroupMapping(ctx context.Context, _ *v2.GroupMapping, _ int) (*v2.GroupMapping, error) {
+	f.calls++
+	return f.update(ctx, f.calls)
 }
 
 func (f *fakeGroupMappingClient) CreateGroupMapping(ctx context.Context, _ *v2.GroupMapping) (*v2.GroupMapping, error) {
@@ -127,6 +133,37 @@ func TestCreateGroupMappingRetryingStaleTeams(t *testing.T) {
 		_, err := createGroupMappingRetryingStaleTeams(ctx, client, groupMappingWithTeams(1), time.Minute, time.Millisecond)
 		if !errors.Is(err, context.Canceled) || client.calls != 1 {
 			t.Fatalf("err = %v, calls = %d; want context.Canceled after 1 call", err, client.calls)
+		}
+	})
+}
+
+func TestUpdateGroupMappingRetryingStaleTeams(t *testing.T) {
+	t.Parallel()
+
+	t.Run("retries stale teams until it succeeds", func(t *testing.T) {
+		t.Parallel()
+		want := &v2.GroupMapping{ID: 7}
+		client := &fakeGroupMappingClient{update: func(_ context.Context, call int) (*v2.GroupMapping, error) {
+			if call < 3 {
+				return nil, errStaleTeams
+			}
+			return want, nil
+		}}
+
+		got, err := updateGroupMappingRetryingStaleTeams(context.Background(), client, groupMappingWithTeams(1), 7, time.Minute, time.Millisecond)
+		if err != nil || got != want || client.calls != 3 {
+			t.Fatalf("got (%v, %v) after %d calls, want (%v, nil) after 3", got, err, client.calls, want)
+		}
+	})
+
+	t.Run("does not retry unrelated errors", func(t *testing.T) {
+		t.Parallel()
+		unrelated := errors.New("boom")
+		client := &fakeGroupMappingClient{update: func(context.Context, int) (*v2.GroupMapping, error) { return nil, unrelated }}
+
+		_, err := updateGroupMappingRetryingStaleTeams(context.Background(), client, groupMappingWithTeams(1), 7, time.Minute, time.Millisecond)
+		if !errors.Is(err, unrelated) || client.calls != 1 {
+			t.Fatalf("err = %v, calls = %d; want the unrelated error after 1 call", err, client.calls)
 		}
 	})
 }

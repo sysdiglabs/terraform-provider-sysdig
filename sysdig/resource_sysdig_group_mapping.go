@@ -121,23 +121,37 @@ func resourceSysdigGroupMappingCreate(ctx context.Context, d *schema.ResourceDat
 	return nil
 }
 
-// createGroupMappingRetryingStaleTeams retries the creation while the backend answers that the teams in the
-// team map do not exist. A team created moments earlier can be missing from the backend's per-customer team cache
-// for a while, so the same request succeeds shortly after.
 // staleTeamsMessage is the backend error for team ids that are not (yet) visible to the customer.
 const staleTeamsMessage = "Not all teams passed in the TeamMap exist"
 
-// staleTeamsRetryInterval is the wait between attempts to create a group mapping.
+// staleTeamsRetryInterval is the wait between attempts to create or update a group mapping.
 const staleTeamsRetryInterval = 5 * time.Second
 
+// createGroupMappingRetryingStaleTeams retries the creation while the backend answers that the teams in the
+// team map do not exist. A team created moments earlier can be missing from the backend's per-customer team cache
+// for a while, so the same request succeeds shortly after.
 func createGroupMappingRetryingStaleTeams(ctx context.Context, client v2.GroupMappingInterface, gm *v2.GroupMapping, timeout, interval time.Duration) (*v2.GroupMapping, error) {
+	return retryGroupMappingOnStaleTeams(ctx, gm, timeout, interval, func(ctx context.Context) (*v2.GroupMapping, error) {
+		return client.CreateGroupMapping(ctx, gm)
+	})
+}
+
+// updateGroupMappingRetryingStaleTeams is the update counterpart: the backend validates the team map of an update
+// against the same per-customer team cache as a creation.
+func updateGroupMappingRetryingStaleTeams(ctx context.Context, client v2.GroupMappingInterface, gm *v2.GroupMapping, id int, timeout, interval time.Duration) (*v2.GroupMapping, error) {
+	return retryGroupMappingOnStaleTeams(ctx, gm, timeout, interval, func(ctx context.Context) (*v2.GroupMapping, error) {
+		return client.UpdateGroupMapping(ctx, gm, id)
+	})
+}
+
+func retryGroupMappingOnStaleTeams(ctx context.Context, gm *v2.GroupMapping, timeout, interval time.Duration, call func(context.Context) (*v2.GroupMapping, error)) (*v2.GroupMapping, error) {
 	// The retry budget bounds every request and wait, not just the start of each attempt.
 	retryCtx, cancel := context.WithTimeout(ctx, min(timeout, 2*time.Minute))
 	defer cancel()
 
 	var lastErr error
 	for {
-		created, err := client.CreateGroupMapping(retryCtx, gm)
+		created, err := call(retryCtx)
 		if err == nil {
 			return created, nil
 		}
@@ -174,7 +188,7 @@ func resourceSysdigGroupMappingUpdate(ctx context.Context, d *schema.ResourceDat
 	}
 
 	groupMapping.ID = id
-	_, err = client.UpdateGroupMapping(ctx, groupMapping, id)
+	_, err = updateGroupMappingRetryingStaleTeams(ctx, client, groupMapping, id, d.Timeout(schema.TimeoutUpdate), staleTeamsRetryInterval)
 	if err != nil {
 		return diag.FromErr(err)
 	}
