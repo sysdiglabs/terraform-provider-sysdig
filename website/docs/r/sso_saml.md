@@ -104,6 +104,8 @@ resource "sysdig_sso_saml" "example_security" {
 * `is_destination_verification_enabled` - (Optional) Whether destination verification in SAML responses is enabled. Default: `true`.
 * `is_encryption_support_enabled` - (Optional) Whether SAML encryption support is enabled. Default: `false`.
 
+~> **Note:** At least one of `is_signature_validation_enabled` or `is_signed_assertion_enabled` must be `true`. The Sysdig API rejects a configuration with both disabled.
+
 ## Attributes Reference
 
 In addition to all arguments above, the following attributes are exported:
