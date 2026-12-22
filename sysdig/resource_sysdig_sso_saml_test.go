@@ -184,7 +184,7 @@ func TestAccSSOSaml_SecuritySettings(t *testing.T) {
 					resource.TestCheckResourceAttr(
 						"sysdig_sso_saml.test_security",
 						"is_signed_assertion_enabled",
-						"false",
+						"true",
 					),
 					resource.TestCheckResourceAttr(
 						"sysdig_sso_saml.test_security",
@@ -252,7 +252,7 @@ resource "sysdig_sso_saml" "test_security" {
   integration_name                    = "%s"
   is_active                           = true
   is_signature_validation_enabled     = false
-  is_signed_assertion_enabled         = false
+  is_signed_assertion_enabled         = true
   is_destination_verification_enabled = false
   is_encryption_support_enabled       = true
 }
